@@ -6,12 +6,11 @@
     "name": "Y0mogi",
     "url": "https://github.com/Y0mogi"
   },
-  "description": "VPM package listing maintained by Y0mogi.",
+  "description": "Y0mogiが管理するVRChat Package Manager向けパッケージ一覧です。",
   "infoLink": {
     "url": "https://github.com/Y0mogi/vpm-repository",
     "text": "View on GitHub"
   },
-  "bannerUrl": "banner.png",
   "githubRepos": [],
   "packages": []
 }

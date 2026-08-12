@@ -1,69 +1,97 @@
 import { baseLayerLuminance, StandardLuminance } from 'https://unpkg.com/@fluentui/web-components@2.6.1';
 
-const LISTING_URL = "{{ listingInfo.Url }}";
+const LISTING_URL = new URL('index.json', window.location.href).href;
+let listingDataPromise;
 
-const PACKAGES = {
-{{~ for package in packages ~}}
-  "{{ package.Name }}": {
-    name: "{{ package.Name }}",
-    displayName: "{{ if package.DisplayName; package.DisplayName; end; }}",
-    description: "{{ if package.Description; package.Description; end; }}",
-    version: "{{ package.Version }}",
-    author: {
-      name: "{{ if package.Author.Name; package.Author.Name; end; }}",
-      url: "{{ if package.Author.Url; package.Author.Url; end; }}",
-    },
-    dependencies: {
-      {{~ for dependency in package.Dependencies ~}}
-        "{{ dependency.Name }}": "{{ dependency.Version }}",
-      {{~ end ~}}
-    },
-    keywords: [
-      {{~ for keyword in package.Keywords ~}}
-        "{{ keyword }}",
-      {{~ end ~}}
-    ],
-    license: "{{ package.License }}",
-    licensesUrl: "{{ package.LicensesUrl }}",
-  },
-{{~ end ~}}
-};
+const getListingData = () => {
+  listingDataPromise ??= fetch(LISTING_URL)
+    .then(response => {
+      if (!response.ok) throw new Error(`Listing request failed: ${response.status}`);
+      return response.json();
+    });
+  return listingDataPromise;
+}
+
+const setExternalLink = (anchor, value) => {
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Unsupported URL protocol');
+    anchor.href = url.href;
+  } catch {
+    anchor.removeAttribute('href');
+  }
+}
 
 const setTheme = () => {
-  const isDarkTheme = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
-  if (isDarkTheme()) {
-    baseLayerLuminance.setValueFor(document.documentElement, StandardLuminance.DarkMode);
-  } else {
-    baseLayerLuminance.setValueFor(document.documentElement, StandardLuminance.LightMode);
+  baseLayerLuminance.setValueFor(document.documentElement, StandardLuminance.DarkMode);
+}
+
+const showCopyFeedback = (button) => {
+  const originalLabel = button.getAttribute('aria-label');
+  const copyStatus = document.getElementById('copyStatus');
+  button.appearance = 'accent';
+  button.setAttribute('aria-label', 'コピーしました');
+  copyStatus.textContent = 'リポジトリURLをコピーしました。';
+  setTimeout(() => {
+    button.appearance = 'neutral';
+    if (originalLabel) button.setAttribute('aria-label', originalLabel);
+    copyStatus.textContent = '';
+  }, 1000);
+}
+
+const copyFieldValue = async (field, button) => {
+  field.select();
+  try {
+    await navigator.clipboard.writeText(field.value);
+    showCopyFeedback(button);
+  } catch {
+    document.getElementById('copyStatus').textContent = '自動コピーできませんでした。URLを選択しました。';
   }
 }
 
 (() => {
   setTheme();
 
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    setTheme();
-  });
-
   const packageGrid = document.getElementById('packageGrid');
+  const packageRows = packageGrid.querySelectorAll('fluent-data-grid-row[data-package-id]');
+  const packageSummary = document.getElementById('packageSummary');
+  const emptyState = document.getElementById('emptyState');
+  const packagesContainer = document.querySelector('.packages');
+  const searchBlock = document.querySelector('.searchBlock');
+
+  if (packageRows.length === 0) {
+    packageSummary.textContent = '公開準備中';
+    emptyState.hidden = false;
+    packagesContainer.hidden = true;
+    searchBlock.hidden = true;
+  } else {
+    packageSummary.textContent = `${packageRows.length}件のパッケージを公開中`;
+  }
 
   const searchInput = document.getElementById('searchInput');
-  searchInput.addEventListener('input', ({ target: { value = '' }}) => {
-    const items = packageGrid.querySelectorAll('fluent-data-grid-row[row-type="default"]');
+  const searchControl = searchInput.shadowRoot?.querySelector('input') ?? searchInput;
+  searchControl.addEventListener('input', ({ currentTarget: { value = '' }}) => {
+    const items = packageGrid.querySelectorAll('fluent-data-grid-row[data-package-id]');
+    let visibleCount = 0;
     items.forEach(item => {
       if (value === '') {
-        item.style.display = 'grid';
+        item.hidden = false;
+        visibleCount += 1;
         return;
       }
       if (
         item.dataset?.packageName?.toLowerCase()?.includes(value.toLowerCase()) ||
         item.dataset?.packageId?.toLowerCase()?.includes(value.toLowerCase())
       ) {
-        item.style.display = 'grid';
+        item.hidden = false;
+        visibleCount += 1;
       } else {
-        item.style.display = 'none';
+        item.hidden = true;
       }
     });
+    packageSummary.textContent = value
+      ? `${items.length}件中 ${visibleCount}件を表示`
+      : `${items.length}件のパッケージを公開中`;
   });
 
   const urlBarHelpButton = document.getElementById('urlBarHelp');
@@ -77,58 +105,73 @@ const setTheme = () => {
   });
 
   const vccListingInfoUrlFieldCopy = document.getElementById('vccListingInfoUrlFieldCopy');
-  vccListingInfoUrlFieldCopy.addEventListener('click', () => {
+  vccListingInfoUrlFieldCopy.addEventListener('click', async () => {
     const vccUrlField = document.getElementById('vccListingInfoUrlField');
-    vccUrlField.select();
-    navigator.clipboard.writeText(vccUrlField.value);
-    vccUrlFieldCopy.appearance = 'accent';
-    setTimeout(() => {
-      vccUrlFieldCopy.appearance = 'neutral';
-    }, 1000);
+    await copyFieldValue(vccUrlField, vccListingInfoUrlFieldCopy);
   });
 
   const vccAddRepoButton = document.getElementById('vccAddRepoButton');
   vccAddRepoButton.addEventListener('click', () => window.location.assign(`vcc://vpm/addRepo?url=${encodeURIComponent(LISTING_URL)}`));
 
   const vccUrlFieldCopy = document.getElementById('vccUrlFieldCopy');
-  vccUrlFieldCopy.addEventListener('click', () => {
+  vccUrlFieldCopy.addEventListener('click', async () => {
     const vccUrlField = document.getElementById('vccUrlField');
-    vccUrlField.select();
-    navigator.clipboard.writeText(vccUrlField.value);
-    vccUrlFieldCopy.appearance = 'accent';
-    setTimeout(() => {
-      vccUrlFieldCopy.appearance = 'neutral';
-    }, 1000);
+    await copyFieldValue(vccUrlField, vccUrlFieldCopy);
   });
 
   const rowMoreMenu = document.getElementById('rowMoreMenu');
-  const hideRowMoreMenu = e => {
-    if (rowMoreMenu.contains(e.target)) return;
-    document.removeEventListener('click', hideRowMoreMenu);
+  const downloadLink = document.getElementById('rowMoreMenuDownload');
+  let activeMenuButton = null;
+  const closeRowMoreMenu = ({ restoreFocus = false } = {}) => {
+    const menuButton = activeMenuButton;
     rowMoreMenu.hidden = true;
+    activeMenuButton?.setAttribute('aria-expanded', 'false');
+    activeMenuButton = null;
+    document.removeEventListener('click', hideRowMoreMenu);
+    if (restoreFocus) queueMicrotask(() => menuButton?.focus());
   }
+  const hideRowMoreMenu = e => {
+    if (rowMoreMenu.contains(e.target) || activeMenuButton?.contains(e.target)) return;
+    closeRowMoreMenu();
+  }
+
+  downloadLink.addEventListener('change', () => {
+    const packageUrl = rowMoreMenu.dataset.packageUrl;
+    if (packageUrl) window.open(packageUrl, '_blank', 'noopener');
+    closeRowMoreMenu();
+  });
+
+  rowMoreMenu.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeRowMoreMenu({ restoreFocus: true });
+  }, { capture: true });
 
   const rowMenuButtons = document.querySelectorAll('.rowMenuButton');
   rowMenuButtons.forEach(button => {
+    button.setAttribute('aria-controls', 'rowMoreMenu');
+    button.setAttribute('aria-expanded', 'false');
     button.addEventListener('click', e => {
-      if (rowMoreMenu?.hidden) {
-        rowMoreMenu.style.top = `${e.clientY + e.target.clientHeight}px`;
-        rowMoreMenu.style.left = `${e.clientX - 120}px`;
-        rowMoreMenu.hidden = false;
-
-        const downloadLink = rowMoreMenu.querySelector('#rowMoreMenuDownload');
-        const downloadListener = () => {
-          window.open(e?.target?.dataset?.packageUrl, '_blank');
-        }
-        downloadLink.addEventListener('change', () => {
-          downloadListener();
-          downloadLink.removeEventListener('change', downloadListener);
-        });
-
-        setTimeout(() => {
-          document.addEventListener('click', hideRowMoreMenu);
-        }, 1);
+      e.stopPropagation();
+      if (!rowMoreMenu.hidden && activeMenuButton === e.currentTarget) {
+        closeRowMoreMenu();
+        return;
       }
+
+      closeRowMoreMenu();
+      const menuButton = e.currentTarget;
+      const bounds = menuButton.getBoundingClientRect();
+      rowMoreMenu.style.top = `${bounds.bottom + window.scrollY + 4}px`;
+      rowMoreMenu.style.left = `${Math.max(8, Math.min(bounds.right - 160, window.innerWidth - 168)) + window.scrollX}px`;
+      rowMoreMenu.dataset.packageUrl = menuButton.dataset.packageUrl ?? '';
+      rowMoreMenu.hidden = false;
+      activeMenuButton = menuButton;
+      activeMenuButton.setAttribute('aria-expanded', 'true');
+      setTimeout(() => {
+        document.addEventListener('click', hideRowMoreMenu);
+        downloadLink.focus();
+      }, 1);
     });
   });
 
@@ -139,10 +182,11 @@ const setTheme = () => {
   });
 
   // Fluent dialogs use nested shadow-rooted elements, so we need to use JS to style them
-  const modalControl = packageInfoModal.shadowRoot.querySelector('.control');
-  modalControl.style.maxHeight = "90%";
-  modalControl.style.transition = 'height 0.2s ease-in-out';
-  modalControl.style.overflowY = 'hidden';
+  const modalControl = packageInfoModal.shadowRoot?.querySelector('.control');
+  if (modalControl) {
+    modalControl.style.maxHeight = '90%';
+    modalControl.style.overflowY = 'auto';
+  }
 
   const packageInfoName = document.getElementById('packageInfoName');
   const packageInfoId = document.getElementById('packageInfoId');
@@ -160,20 +204,31 @@ const setTheme = () => {
 
   const rowPackageInfoButton = document.querySelectorAll('.rowPackageInfoButton');
   rowPackageInfoButton.forEach((button) => {
-    button.addEventListener('click', e => {
-      const packageId = e.target.dataset?.packageId;
-      const packageInfo = PACKAGES?.[packageId];
-      if (!packageInfo) {
-        console.error(`Did not find package ${packageId}. Packages available:`, PACKAGES);
+    button.addEventListener('click', async e => {
+      const packageId = e.currentTarget.dataset?.packageId;
+      const packageVersion = e.currentTarget.dataset?.packageVersion;
+      let packageInfo;
+
+      try {
+        const listingData = await getListingData();
+        packageInfo = listingData?.packages?.[packageId]?.versions?.[packageVersion];
+      } catch (error) {
+        console.error('Could not load package information.', error);
+        document.getElementById('copyStatus').textContent = 'パッケージ情報を読み込めませんでした。';
         return;
       }
 
-      packageInfoName.textContent = packageInfo.displayName;
+      if (!packageInfo) {
+        console.error(`Did not find package ${packageId} at version ${packageVersion}.`);
+        return;
+      }
+
+      packageInfoName.textContent = packageInfo.displayName || packageInfo.name;
       packageInfoId.textContent = packageId;
       packageInfoVersion.textContent = `v${packageInfo.version}`;
-      packageInfoDescription.textContent = packageInfo.description;
-      packageInfoAuthor.textContent = packageInfo.author.name;
-      packageInfoAuthor.href = packageInfo.author.url;
+      packageInfoDescription.textContent = packageInfo.description || '';
+      packageInfoAuthor.textContent = packageInfo.author?.name || '';
+      setExternalLink(packageInfoAuthor, packageInfo.author?.url);
 
       if ((packageInfo.keywords?.length ?? 0) === 0) {
         packageInfoKeywords.parentElement.classList.add('hidden');
@@ -188,16 +243,17 @@ const setTheme = () => {
         });
       }
 
-      if (!packageInfo.license?.length && !packageInfo.licensesUrl?.length) {
+      const licenseUrl = packageInfo.licensesUrl || packageInfo.licenseUrl;
+      if (!packageInfo.license?.length && !licenseUrl?.length) {
         packageInfoLicense.parentElement.classList.add('hidden');
       } else {
         packageInfoLicense.parentElement.classList.remove('hidden');
-        packageInfoLicense.textContent = packageInfo.license ?? 'See License';
-        packageInfoLicense.href = packageInfo.licensesUrl ?? '#';
+        packageInfoLicense.textContent = packageInfo.license || 'ライセンスを見る';
+        setExternalLink(packageInfoLicense, licenseUrl);
       }
 
       packageInfoDependencies.innerHTML = null;
-      Object.entries(packageInfo.dependencies).forEach(([name, version]) => {
+      Object.entries(packageInfo.vpmDependencies ?? packageInfo.dependencies ?? {}).forEach(([name, version]) => {
         const depRow = document.createElement('li');
         depRow.classList.add('mb-2');
         depRow.textContent = `${name} @ v${version}`;
@@ -208,20 +264,15 @@ const setTheme = () => {
 
       setTimeout(() => {
         const height = packageInfoModal.querySelector('.col').clientHeight;
-        modalControl.style.setProperty('--dialog-height', `${height + 14}px`);
+        modalControl?.style.setProperty('--dialog-height', `${height + 14}px`);
       }, 1);
     });
   });
 
   const packageInfoVccUrlFieldCopy = document.getElementById('packageInfoVccUrlFieldCopy');
-  packageInfoVccUrlFieldCopy.addEventListener('click', () => {
+  packageInfoVccUrlFieldCopy.addEventListener('click', async () => {
     const vccUrlField = document.getElementById('packageInfoVccUrlField');
-    vccUrlField.select();
-    navigator.clipboard.writeText(vccUrlField.value);
-    vccUrlFieldCopy.appearance = 'accent';
-    setTimeout(() => {
-      vccUrlFieldCopy.appearance = 'neutral';
-    }, 1000);
+    await copyFieldValue(vccUrlField, packageInfoVccUrlFieldCopy);
   });
 
   const packageInfoListingHelp = document.getElementById('packageInfoListingHelp');
